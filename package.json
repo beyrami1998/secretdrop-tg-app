@@ -1,0 +1,12 @@
+{
+  "name": "secretdrop-telegram-stars",
+  "version": "1.0.0",
+  "description": "Viral Anonymous Inbox & Group Confession Mini App with Telegram Stars (XTR)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
