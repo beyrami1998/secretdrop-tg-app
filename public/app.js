@@ -640,8 +640,7 @@ async function boot() {
   state.sendTargetId = state.user.userId;
   if ($("referralCount")) $("referralCount").textContent = state.profile.referrals || 0;
 
-  const tgLang = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || navigator.language || "en";
-  applyLang(String(tgLang).toLowerCase().startsWith("fa") ? "fa" : "en");
+  applyLang("en");
 
   $("myShareLink").value = buildShareUrl(`u_${state.user.userId}`);
   await loadInbox();
