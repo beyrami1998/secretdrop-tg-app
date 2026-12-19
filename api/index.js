@@ -2,8 +2,10 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { createStoreManager, buildAdminSummary } = require("../lib/store");
 
 const STORE_PATH = process.env.STORE_PATH || path.join(os.tmpdir(), "secretdrop_store.json");
+const storeMgr = createStoreManager(STORE_PATH);
 
 const CATALOG = {
   unlock_whisper: {
@@ -50,126 +52,9 @@ const GROUP_POLL_QUESTIONS = [
   "💘 Who gets the most secret crushes?"
 ];
 
-function createSeedStore() {
-  const now = Date.now();
-  return {
-    profiles: {
-      demo_host: {
-        userId: "demo_host",
-        name: "Alex",
-        username: "alex_dev",
-        freeHints: 1,
-        vip: false,
-        referrals: 0,
-        createdAt: now
-      }
-    },
-    inboxes: {
-      demo_host: [
-        {
-          id: "msg_seed_1",
-          prompt: "💘 Secret Crush",
-          text: "I've honestly had a crush on you for months and never said it 👀",
-          locked: true,
-          unlockedText: false,
-          reply: "",
-          createdAt: now - 1000 * 60 * 14,
-          senderId: "seed_sara",
-          senderName: "Sara",
-          senderUsername: "sara_k",
-          platform: "iOS",
-          unlockedLevel: 0
-        },
-        {
-          id: "msg_seed_2",
-          prompt: "🔥 Roast me honestly",
-          text: "You always say '5 minutes' and show up 40 minutes late 😂",
-          locked: false,
-          unlockedText: true,
-          reply: "",
-          createdAt: now - 1000 * 60 * 35,
-          senderId: "seed_mike",
-          senderName: "Daniel",
-          senderUsername: "dan_99",
-          platform: "Android",
-          unlockedLevel: 0
-        }
-      ]
-    },
-    groups: {
-      "GRP-777": {
-        roomId: "GRP-777",
-        title: "Late Night Truth & Roast",
-        mode: "roast",
-        hostId: "demo_host",
-        createdAt: now - 1000 * 60 * 30,
-        members: [
-          { userId: "demo_host", name: "Alex" },
-          { userId: "seed_sara", name: "Sara" },
-          { userId: "seed_mike", name: "Daniel" }
-        ],
-        pollIndex: 0,
-        pollVotes: [
-          {
-            id: "pv_1",
-            question: GROUP_POLL_QUESTIONS[0],
-            targetUserId: "demo_host",
-            targetName: "Alex",
-            voterId: "seed_sara",
-            voterName: "Sara",
-            unlockedBy: []
-          }
-        ],
-        messages: [
-          {
-            id: "gmsg_1",
-            targetName: "Everyone",
-            prompt: "🔥 Group Roast",
-            text: "Someone in this group still owes everyone pizza from last month 🍕",
-            createdAt: now - 1000 * 60 * 12,
-            senderId: "seed_sara",
-            senderName: "Sara",
-            reactions: { fire: ["demo_host"], skull: ["seed_mike"], heart: [] },
-            unlockedBy: []
-          },
-          {
-            id: "gmsg_2",
-            targetName: "Alex",
-            prompt: "🤫 Secret",
-            text: "Your playlist in the car is actually fire, don't tell anyone I said that 🎧",
-            createdAt: now - 1000 * 60 * 5,
-            senderId: "seed_mike",
-            senderName: "Daniel",
-            reactions: { fire: ["seed_sara"], skull: [], heart: ["demo_host"] },
-            unlockedBy: []
-          }
-        ]
-      }
-    },
-    payments: []
-  };
-}
-
-function readStore() {
-  try {
-    if (!fs.existsSync(STORE_PATH)) {
-      const seed = createSeedStore();
-      writeStore(seed);
-      return seed;
-    }
-    return JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
-  } catch {
-    return createSeedStore();
-  }
-}
-
-function writeStore(store) {
-  fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store), "utf8");
-}
-
 function getOrCreateProfile(store, userId, name = "Player", username = "") {
   const id = String(userId || "guest_local");
+  const now = Date.now();
   if (!store.profiles[id]) {
     store.profiles[id] = {
       userId: id,
@@ -178,13 +63,16 @@ function getOrCreateProfile(store, userId, name = "Player", username = "") {
       freeHints: 1,
       vip: false,
       referrals: 0,
-      createdAt: Date.now()
+      startedBot: false,
+      createdAt: now,
+      lastSeenAt: now
     };
   } else {
     if (name && name !== "Player" && name !== "Guest") {
       store.profiles[id].name = String(name).slice(0, 40);
     }
     if (username) store.profiles[id].username = String(username).slice(0, 40);
+    store.profiles[id].lastSeenAt = now;
   }
   if (!store.inboxes[id]) {
     store.inboxes[id] = [];
@@ -328,16 +216,45 @@ module.exports = async (req, res) => {
 
   if (req.method === "GET" && route === "/config") {
     return sendJson(res, 200, {
-      botUsername: process.env.BOT_USERNAME || "MindDuelArenaBot",
+      botUsername: process.env.BOT_USERNAME || "SecretDropArenaBot",
       appShortName: process.env.APP_SHORT_NAME || "drop",
       starsEnabled: Boolean(process.env.BOT_TOKEN),
+      storageMode: storeMgr.storageMode(),
       catalog: CATALOG
     });
   }
 
+  if (req.method === "GET" && route === "/admin/stats") {
+    const adminSecret = (process.env.ADMIN_SECRET || "").trim();
+    const provided = (req.headers["x-admin-secret"] || url.searchParams.get("secret") || "").toString().trim();
+    if (!adminSecret || provided !== adminSecret) {
+      return sendJson(res, 403, { error: adminSecret ? "Invalid admin secret" : "ADMIN_SECRET env var is not configured" });
+    }
+    const store = await storeMgr.read();
+    const summary = buildAdminSummary(store, storeMgr.storageMode());
+    let liveStars = null;
+    if (process.env.BOT_TOKEN) {
+      try {
+        const r = await fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/getStarTransactions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ offset: 0, limit: 100 })
+        });
+        const j = await r.json();
+        if (j.ok && j.result) {
+          const txs = j.result.transactions || [];
+          liveStars = { count: txs.length, totalStars: txs.reduce((s, t) => s + Number(t.amount || 0), 0) };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return sendJson(res, 200, { ...summary, liveTelegramStars: liveStars });
+  }
+
   if (req.method === "POST" && route === "/profile") {
     const body = await parseJsonBody(req);
-    const store = readStore();
+    const store = await storeMgr.read();
     const isNew = !store.profiles[String(body.userId || "guest_local")];
     const profile = getOrCreateProfile(store, body.userId, body.name, body.username);
 
@@ -346,13 +263,13 @@ module.exports = async (req, res) => {
       store.profiles[String(body.referredBy)].referrals += 1;
     }
 
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { profile });
   }
 
   if (req.method === "GET" && route === "/inbox") {
     const userId = String(url.searchParams.get("userId") || "guest_local");
-    const store = readStore();
+    const store = await storeMgr.read();
     const profile = getOrCreateProfile(store, userId);
     const messages = (store.inboxes[userId] || [])
       .slice()
@@ -368,7 +285,7 @@ module.exports = async (req, res) => {
     if (!toUserId || text.length < 2) {
       return sendJson(res, 400, { error: "Message is too short or missing recipient" });
     }
-    const store = readStore();
+    const store = await storeMgr.read();
     getOrCreateProfile(store, toUserId);
     const locked = Boolean(body.locked);
     const msg = {
@@ -386,7 +303,7 @@ module.exports = async (req, res) => {
       unlockedLevel: 0
     };
     store.inboxes[toUserId].unshift(msg);
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { ok: true, id: msg.id });
   }
 
@@ -395,12 +312,12 @@ module.exports = async (req, res) => {
     const userId = String(body.userId || "");
     const messageId = String(body.messageId || "");
     const reply = String(body.reply || "").trim().slice(0, 300);
-    const store = readStore();
+    const store = await storeMgr.read();
     const list = store.inboxes[userId] || [];
     const target = list.find((m) => m.id === messageId);
     if (!target) return sendJson(res, 404, { error: "Message not found" });
     target.reply = reply;
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { message: sanitizeInboxMessage(target) });
   }
 
@@ -409,7 +326,7 @@ module.exports = async (req, res) => {
     const userId = String(body.userId || "");
     const messageId = String(body.messageId || "");
     const level = Number(body.level || 1);
-    const store = readStore();
+    const store = await storeMgr.read();
     const profile = getOrCreateProfile(store, userId);
     const target = (store.inboxes[userId] || []).find((m) => m.id === messageId);
     if (!target) return sendJson(res, 404, { error: "Message not found" });
@@ -421,7 +338,7 @@ module.exports = async (req, res) => {
       profile.freeHints -= 1;
       target.unlockedText = true;
       target.unlockedLevel = Math.max(target.unlockedLevel || 0, level);
-      writeStore(store);
+      await storeMgr.write(store);
       return sendJson(res, 200, { profile, message: sanitizeInboxMessage(target) });
     }
 
@@ -430,7 +347,7 @@ module.exports = async (req, res) => {
 
   if (req.method === "POST" && route === "/group/create") {
     const body = await parseJsonBody(req);
-    const store = readStore();
+    const store = await storeMgr.read();
     const host = getOrCreateProfile(store, body.userId, body.name, body.username);
     const roomId = "GRP-" + crypto.randomBytes(2).toString("hex").toUpperCase();
     const room = {
@@ -445,20 +362,20 @@ module.exports = async (req, res) => {
       messages: []
     };
     store.groups[roomId] = room;
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { room: sanitizeGroupRoom(room, host.userId) });
   }
 
   if (req.method === "POST" && route === "/group/join") {
     const body = await parseJsonBody(req);
     const roomId = String(body.roomId || "").trim().toUpperCase();
-    const store = readStore();
+    const store = await storeMgr.read();
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
     const member = getOrCreateProfile(store, body.userId, body.name, body.username);
     if (!room.members.some((m) => m.userId === member.userId)) {
       room.members.push({ userId: member.userId, name: member.name });
-      writeStore(store);
+      await storeMgr.write(store);
     }
     return sendJson(res, 200, { room: sanitizeGroupRoom(room, member.userId) });
   }
@@ -466,7 +383,7 @@ module.exports = async (req, res) => {
   if (req.method === "GET" && route === "/group/state") {
     const roomId = String(url.searchParams.get("roomId") || "").trim().toUpperCase();
     const viewerId = String(url.searchParams.get("userId") || "");
-    const store = readStore();
+    const store = await storeMgr.read();
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
     return sendJson(res, 200, { room: sanitizeGroupRoom(room, viewerId) });
@@ -476,7 +393,7 @@ module.exports = async (req, res) => {
     const body = await parseJsonBody(req);
     const roomId = String(body.roomId || "").trim().toUpperCase();
     const targetUserId = String(body.targetUserId || "");
-    const store = readStore();
+    const store = await storeMgr.read();
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
     const voter = getOrCreateProfile(store, body.userId, body.name, body.username);
@@ -493,7 +410,7 @@ module.exports = async (req, res) => {
       unlockedBy: []
     });
     room.pollIndex = (room.pollIndex || 0) + 1;
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { room: sanitizeGroupRoom(room, voter.userId) });
   }
 
@@ -502,7 +419,7 @@ module.exports = async (req, res) => {
     const roomId = String(body.roomId || "").trim().toUpperCase();
     const text = String(body.text || "").trim().slice(0, 400);
     if (text.length < 2) return sendJson(res, 400, { error: "Message too short" });
-    const store = readStore();
+    const store = await storeMgr.read();
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
     const sender = getOrCreateProfile(store, body.userId, body.name, body.username);
@@ -521,7 +438,7 @@ module.exports = async (req, res) => {
       unlockedBy: []
     };
     room.messages.unshift(msg);
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { message: sanitizeGroupMessage(msg, sender.userId) });
   }
 
@@ -531,7 +448,7 @@ module.exports = async (req, res) => {
     const messageId = String(body.messageId || "");
     const userId = String(body.userId || "");
     const emoji = ["fire", "skull", "heart"].includes(body.emoji) ? body.emoji : "fire";
-    const store = readStore();
+    const store = await storeMgr.read();
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
     const msg = room.messages.find((m) => m.id === messageId);
@@ -542,7 +459,7 @@ module.exports = async (req, res) => {
     if (idx >= 0) list.splice(idx, 1);
     else list.push(userId);
     msg.reactions[emoji] = list;
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { message: sanitizeGroupMessage(msg, userId) });
   }
 
@@ -551,7 +468,7 @@ module.exports = async (req, res) => {
     const roomId = String(body.roomId || "").trim().toUpperCase();
     const messageId = String(body.messageId || "");
     const userId = String(body.userId || "");
-    const store = readStore();
+    const store = await storeMgr.read();
     const profile = getOrCreateProfile(store, userId);
     const room = store.groups[roomId];
     if (!room) return sendJson(res, 404, { error: "Group room not found" });
@@ -562,7 +479,7 @@ module.exports = async (req, res) => {
       profile.freeHints -= 1;
       if (!msg.unlockedBy) msg.unlockedBy = [];
       if (!msg.unlockedBy.includes(userId)) msg.unlockedBy.push(userId);
-      writeStore(store);
+      await storeMgr.write(store);
       return sendJson(res, 200, { profile, message: sanitizeGroupMessage(msg, userId) });
     }
     return sendJson(res, 400, { error: "Use Stars or free hint" });
@@ -584,7 +501,7 @@ module.exports = async (req, res) => {
     const item = CATALOG[itemKey];
     if (!item) return sendJson(res, 400, { error: "Unknown item" });
 
-    const store = readStore();
+    const store = await storeMgr.read();
     const profile = getOrCreateProfile(store, userId);
     store.payments.push({ userId, itemKey, stars: item.stars, createdAt: Date.now() });
 
@@ -616,13 +533,18 @@ module.exports = async (req, res) => {
       }
     }
 
-    writeStore(store);
+    await storeMgr.write(store);
     return sendJson(res, 200, { ok: true, profile });
   }
 
   if (req.method === "POST" && route === "/webhook") {
     const update = await parseJsonBody(req);
-    const botToken = process.env.BOT_TOKEN || "";
+    const botToken = (process.env.BOT_TOKEN || "").trim();
+    const adminIds = (process.env.ADMIN_USER_ID || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     if (botToken && update.pre_checkout_query) {
       await fetch(`https://api.telegram.org/bot${botToken}/answerPreCheckoutQuery`, {
         method: "POST",
@@ -634,19 +556,115 @@ module.exports = async (req, res) => {
       });
     } else if (botToken && update.message && update.message.chat) {
       const chatId = update.message.chat.id;
-      const appUrl = process.env.APP_URL || `https://t.me/${process.env.BOT_USERNAME || "SecretDropArenaBot"}/${process.env.APP_SHORT_NAME || "drop"}`;
-      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: "🤫 *Welcome to SecretDrop!*\n\nGet anonymous confessions, lock secret whispers, and play live Group Polls with friends.",
-          parse_mode: "Markdown",
-          reply_markup: {
-            inline_keyboard: [[{ text: "🚀 Open SecretDrop", url: appUrl }]]
+      const from = update.message.from || {};
+      const tgUserId = String(from.id || chatId);
+      const tgName = [from.first_name, from.last_name].filter(Boolean).join(" ").trim() || "Player";
+      const tgUsername = from.username || "";
+      const text = update.message.text || "";
+
+      if (update.message.successful_payment) {
+        const p = update.message.successful_payment;
+        let payload = {};
+        try {
+          payload = JSON.parse(p.invoice_payload || "{}");
+        } catch {
+          // ignore
+        }
+        const store = await storeMgr.read();
+        getOrCreateProfile(store, payload.userId || tgUserId, tgName, tgUsername);
+        store.payments.push({
+          userId: payload.userId || tgUserId,
+          itemKey: payload.itemKey || "unknown",
+          stars: Number(p.total_amount || 0),
+          chargeId: p.telegram_payment_charge_id || "",
+          createdAt: Date.now()
+        });
+        await storeMgr.write(store);
+        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: `⭐ Payment of ${p.total_amount} Stars received! Your unlock is active in SecretDrop.`
+          })
+        });
+      } else if (text.startsWith("/stats")) {
+        if (adminIds.length === 0) {
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: `Your Telegram User ID is: ${tgUserId}\nAdd ADMIN_USER_ID=${tgUserId} in Vercel Environment Variables to enable /stats.`
+            })
+          });
+        } else if (adminIds.includes(tgUserId)) {
+          const store = await storeMgr.read();
+          const summary = buildAdminSummary(store, storeMgr.storageMode());
+          let liveStars = null;
+          try {
+            const r = await fetch(`https://api.telegram.org/bot${botToken}/getStarTransactions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ offset: 0, limit: 100 })
+            });
+            const j = await r.json();
+            if (j.ok && j.result) {
+              const txs = j.result.transactions || [];
+              liveStars = { count: txs.length, totalStars: txs.reduce((s, t) => s + Number(t.amount || 0), 0) };
+            }
+          } catch {
+            // ignore
           }
-        })
-      });
+          const lines = [
+            "📊 *SecretDrop Admin Stats*",
+            `• Storage: \`${summary.storageMode}\``,
+            `• Total Users: *${summary.totalUsers}* (Bot /start: ${summary.botStartersCount})`,
+            `• Inbox Messages: *${summary.totalInboxMessages}*`,
+            `• Group Rooms: *${summary.totalGroups}* (${summary.totalGroupMessages} msgs)`,
+            `• DB Stars Revenue: *${summary.totalStarsRevenue} ⭐* (${summary.totalPaymentsCount} payments)`
+          ];
+          if (liveStars) {
+            lines.push(`• Telegram Live Stars: *${liveStars.totalStars} ⭐* (${liveStars.count} tx)`);
+          }
+          if (summary.users.length > 0) {
+            lines.push("\n👥 *Recent Users:*");
+            for (const u of summary.users.slice(0, 15)) {
+              const handle = u.username ? ` (@${u.username})` : "";
+              const vip = u.vip ? " 👑" : "";
+              lines.push(`- ${u.name}${handle}${vip}: inbox ${u.inboxCount}`);
+            }
+          }
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: lines.join("\n"),
+              parse_mode: "Markdown"
+            })
+          });
+        }
+      } else {
+        const store = await storeMgr.read();
+        const p = getOrCreateProfile(store, tgUserId, tgName, tgUsername);
+        p.startedBot = true;
+        await storeMgr.write(store);
+
+        const appUrl = process.env.APP_URL || `https://t.me/${process.env.BOT_USERNAME || "SecretDropArenaBot"}/${process.env.APP_SHORT_NAME || "drop"}`;
+        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: "🤫 *Welcome to SecretDrop!*\n\nGet anonymous confessions, lock secret whispers, and play live Group Polls with friends.",
+            parse_mode: "Markdown",
+            reply_markup: {
+              inline_keyboard: [[{ text: "🚀 Open SecretDrop", url: appUrl }]]
+            }
+          })
+        });
+      }
     }
     return sendJson(res, 200, { ok: true });
   }
