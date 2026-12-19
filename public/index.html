@@ -45,6 +45,7 @@
           <button class="btn-primary" id="btnShareTelegram" type="button">📲 Share to Story / Chats</button>
           <button class="btn-secondary" id="btnCopyCaption" type="button">📋 Copy Caption + Link</button>
         </div>
+        <button class="btn-stars full sm" id="btnInviteFreeClue" type="button" style="margin-top:8px">🎁 Invite 1 Friend = +1 Free Clue 🔍 (<span id="referralCount">0</span> invited)</button>
       </section>
 
       <section class="section-head">
@@ -149,6 +150,10 @@
         <h2 id="sendTargetHeading">Send a secret message</h2>
         <p class="hero-desc" id="lblSendSafe">100% anonymous. Your name is hidden unless unlocked!</p>
 
+        <div class="section-head" style="margin-bottom:8px">
+          <span class="muted" id="lblPickPrompt">Pick a topic:</span>
+          <button type="button" class="btn-ghost" id="btnRandomPrompt">🎲 Random Spicy Prompt</button>
+        </div>
         <div class="mode-chips" id="sendPromptChips">
           <button type="button" class="chip active" data-prompt="🔥 Roast me honestly">🔥 Roast me</button>
           <button type="button" class="chip" data-prompt="🤫 Confess something">🤫 Confess</button>
@@ -187,6 +192,7 @@
         <button class="btn-secondary" id="btnSaveReply" type="button">💾 Update Card</button>
         <button class="btn-primary" id="btnDownloadCard" type="button">⬇️ Save Story Image</button>
       </div>
+      <button class="btn-stars full sm" id="btnShareStoryLink" type="button" style="margin-top:8px">📲 Share Q&amp;A + My Link</button>
     </div>
   </div>
 

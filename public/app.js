@@ -34,7 +34,10 @@ const I18N = {
     btnSendAnon: "🚀 Send Anonymously",
     lblViralCta: "Now it's your turn — create your own secret link and see what friends say about you!",
     btnCreateOwnAfterSend: "✨ Get My Own Secret Link",
-    lblStoryModalTitle: "Reply & Share Story Card"
+    lblStoryModalTitle: "Reply & Share Story Card",
+    lblPickPrompt: "Pick a topic:",
+    btnRandomPrompt: "🎲 Random Spicy Prompt",
+    btnShareStoryLink: "📲 Share Q&A + My Link"
   },
   fa: {
     tabInbox: "📥 پیام‌های من",
@@ -65,18 +68,41 @@ const I18N = {
     btnSendAnon: "🚀 ارسال ناشناس",
     lblViralCta: "حالا نوبت توئه — لینک خودت رو بساز و ببین بقیه پشت سرت چی می‌گن!",
     btnCreateOwnAfterSend: "✨ ساخت لینک ناشناس خودم",
-    lblStoryModalTitle: "پاسخ و ساخت کارت استوری"
+    lblStoryModalTitle: "پاسخ و ساخت کارت استوری",
+    lblPickPrompt: "موضوع پیام:",
+    btnRandomPrompt: "🎲 سوال جنجالی شانسی",
+    btnShareStoryLink: "📲 اشتراک جواب + لینک من"
   }
+};
+
+const SPICY_PROMPTS = {
+  en: [
+    "🔥 What's my biggest red flag?",
+    "💘 Be honest: crush or just friend?",
+    "🤫 Tell me a secret you never told anyone",
+    "💭 My honest first impression of you?",
+    "😈 Rate my vibe 1–10 and explain why",
+    "👀 Something you've always wanted to ask me"
+  ],
+  fa: [
+    "🔥 بزرگ‌ترین ردفلاگ من چیه؟",
+    "💘 روراست بگو: کراش داری یا فقط دوست؟",
+    "🤫 یه راز که تا حالا به هیچکس نگفتی...",
+    "💭 اولین حسی که از من گرفتی چی بود؟",
+    "😈 از ۱ تا ۱۰ چند بهم میدی و چرا؟",
+    "👀 چیزی که همیشه می‌خواستی ازم بپرسی ولی روت نشد"
+  ]
 };
 
 const state = {
   lang: "en",
-  config: { botUsername: "MindDuelArenaBot", appShortName: "drop", starsEnabled: false },
+  config: { botUsername: "SecretDropArenaBot", appShortName: "drop", starsEnabled: false },
   user: { userId: "", name: "Player", username: "" },
-  profile: { freeHints: 1, vip: false },
+  profile: { freeHints: 1, vip: false, referrals: 0 },
   inbox: [],
-  sendTargetId: "demo_host",
+  sendTargetId: "",
   sendPrompt: "🔥 Roast me honestly",
+  spicyIdx: 0,
   groupMode: "roast",
   activeRoom: null,
   groupPollTimer: null,
@@ -498,6 +524,17 @@ function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
   return curY + lineHeight;
 }
 
+function isRtlText(str) {
+  return /[\u0600-\u06FF]/.test(String(str || ""));
+}
+
+function drawCanvasMultiline(ctx, text, leftX, rightX, y, maxWidth, lineHeight) {
+  const rtl = isRtlText(text);
+  ctx.direction = rtl ? "rtl" : "ltr";
+  ctx.textAlign = rtl ? "right" : "left";
+  return wrapCanvasText(ctx, text, rtl ? rightX : leftX, y, maxWidth, lineHeight);
+}
+
 function drawStoryCard() {
   const msg = state.activeStoryMsg;
   if (!msg) return;
@@ -518,13 +555,15 @@ function drawStoryCard() {
   ctx.roundRect(56, 130, w - 112, 420, 32);
   ctx.fill();
 
+  ctx.direction = isRtlText(msg.prompt) ? "rtl" : "ltr";
+  ctx.textAlign = isRtlText(msg.prompt) ? "right" : "left";
   ctx.fillStyle = "#00e5ff";
   ctx.font = "bold 24px sans-serif";
-  ctx.fillText(msg.prompt || "SecretDrop", 92, 190);
+  ctx.fillText(msg.prompt || "SecretDrop", isRtlText(msg.prompt) ? w - 92 : 92, 190);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 34px sans-serif";
-  wrapCanvasText(ctx, msg.text, 92, 260, w - 184, 46);
+  drawCanvasMultiline(ctx, msg.text, 92, w - 92, 260, w - 184, 46);
 
   const reply = $("replyInput").value.trim();
   if (reply) {
@@ -533,15 +572,19 @@ function drawStoryCard() {
     ctx.roundRect(56, 585, w - 112, 190, 28);
     ctx.fill();
 
+    ctx.direction = "ltr";
+    ctx.textAlign = "left";
     ctx.fillStyle = "#7c3aed";
     ctx.font = "bold 22px sans-serif";
-    ctx.fillText("My reply:", 92, 632);
+    ctx.fillText(state.lang === "fa" ? "پاسخ من:" : "My reply:", 92, 632);
 
     ctx.fillStyle = "#111827";
     ctx.font = "bold 30px sans-serif";
-    wrapCanvasText(ctx, reply, 92, 682, w - 184, 40);
+    drawCanvasMultiline(ctx, reply, 92, w - 92, 682, w - 184, 40);
   }
 
+  ctx.direction = "ltr";
+  ctx.textAlign = "left";
   ctx.fillStyle = "rgba(255,255,255,0.9)";
   ctx.font = "bold 24px sans-serif";
   ctx.fillText("🤫 Send me one: t.me/" + state.config.botUsername, 92, h - 55);
@@ -559,6 +602,8 @@ async function boot() {
     referredBy
   });
   state.profile = profRes.profile;
+  state.sendTargetId = state.user.userId;
+  if ($("referralCount")) $("referralCount").textContent = state.profile.referrals || 0;
 
   $("myShareLink").value = buildShareUrl(`u_${state.user.userId}`);
   await loadInbox();
@@ -604,7 +649,19 @@ async function boot() {
   });
 
   $("btnShareTelegram").addEventListener("click", () => {
-    openTelegramShare($("myShareLink").value, "🤫 Send me an anonymous confession or crush!");
+    const text =
+      state.lang === "fa"
+        ? "🤫 یه حرف رک یا اعتراف ناشناس بهم بزن — اسمت نمیاد!"
+        : "🤫 Send me an anonymous confession or crush!";
+    openTelegramShare($("myShareLink").value, text);
+  });
+
+  $("btnInviteFreeClue").addEventListener("click", () => {
+    const text =
+      state.lang === "fa"
+        ? "🎁 بیا SecretDrop، یه پیام ناشناس برام بذار و لینک خودت رو هم بساز! 👇"
+        : "🎁 Drop an anonymous secret for me on SecretDrop & get your own link! 👇";
+    openTelegramShare($("myShareLink").value, text);
   });
 
   $("btnRefreshInbox").addEventListener("click", loadInbox);
@@ -696,6 +753,15 @@ async function boot() {
     });
   });
 
+  $("btnRandomPrompt").addEventListener("click", () => {
+    const list = SPICY_PROMPTS[state.lang] || SPICY_PROMPTS.en;
+    const picked = list[state.spicyIdx % list.length];
+    state.spicyIdx += 1;
+    state.sendPrompt = picked;
+    $("sendMsgInput").placeholder = picked;
+    showToast(picked);
+  });
+
   $("btnSendAnon").addEventListener("click", async () => {
     const text = $("sendMsgInput").value.trim();
     if (text.length < 2) return showToast("Write something first!");
@@ -745,6 +811,17 @@ async function boot() {
     link.download = "secretdrop-story.png";
     link.href = $("storyCanvas").toDataURL("image/png");
     link.click();
+  });
+
+  $("btnShareStoryLink").addEventListener("click", () => {
+    if (!state.activeStoryMsg) return;
+    const reply = $("replyInput").value.trim();
+    const q = state.activeStoryMsg.text.slice(0, 90);
+    const shareMsg =
+      state.lang === "fa"
+        ? `🤫 ناشناس بهم گفت: «${q}»${reply ? `\n💬 جواب من: «${reply}»` : ""}\n👇 تو هم ناشناس بهم پیام بده:`
+        : `🤫 Someone asked: "${q}"${reply ? `\n💬 My reply: "${reply}"` : ""}\n👇 Send me your secret:`;
+    openTelegramShare($("myShareLink").value, shareMsg);
   });
 }
 

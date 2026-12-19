@@ -304,6 +304,29 @@ module.exports = async (req, res) => {
     };
     store.inboxes[toUserId].unshift(msg);
     await storeMgr.write(store);
+
+    const botToken = (process.env.BOT_TOKEN || "").trim();
+    if (botToken && /^\d+$/.test(toUserId) && toUserId !== String(body.senderId || "")) {
+      const appUrl =
+        process.env.APP_URL ||
+        `https://t.me/${process.env.BOT_USERNAME || "SecretDropArenaBot"}/${process.env.APP_SHORT_NAME || "drop"}`;
+      const notifText = locked
+        ? "🔒 *New Locked Secret Message!*\nSomeone just sent you a locked confession. Open your inbox to unlock it and see clues about who sent it 👀"
+        : "🤫 *New Secret Message!*\nSomeone just dropped an anonymous message in your inbox. Open SecretDrop to read it & see sender clues 👀";
+      fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: toUserId,
+          text: notifText,
+          parse_mode: "Markdown",
+          reply_markup: {
+            inline_keyboard: [[{ text: "📥 Open My Inbox", url: appUrl }]]
+          }
+        })
+      }).catch(() => {});
+    }
+
     return sendJson(res, 200, { ok: true, id: msg.id });
   }
 
