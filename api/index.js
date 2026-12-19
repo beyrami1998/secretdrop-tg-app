@@ -311,8 +311,8 @@ module.exports = async (req, res) => {
         process.env.APP_URL ||
         `https://t.me/${process.env.BOT_USERNAME || "SecretDropArenaBot"}/${process.env.APP_SHORT_NAME || "drop"}`;
       const notifText = locked
-        ? "🔒 *New Locked Secret Message!*\nSomeone just sent you a locked confession. Open your inbox to unlock it and see clues about who sent it 👀"
-        : "🤫 *New Secret Message!*\nSomeone just dropped an anonymous message in your inbox. Open SecretDrop to read it & see sender clues 👀";
+        ? "🔒 *پیام ناشناس قفل‌شده جدید!*\nیه نفر برات اعتراف قفل‌شده فرستاد. بازش کن و سرنخ فرستنده رو ببین 👀\n\n*New Locked Secret!* Open your inbox to unlock it."
+        : "🤫 *پیام ناشناس جدید گرفتی!*\nیه نفر همین الان برات پیام ناشناس گذاشت. باز کن تا بخونیش و سرنخ فرستنده رو ببینی 👀\n\n*New Secret Message!* Tap below to read it.";
       fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -680,10 +680,10 @@ module.exports = async (req, res) => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             chat_id: chatId,
-            text: "🤫 *Welcome to SecretDrop!*\n\nGet anonymous confessions, lock secret whispers, and play live Group Polls with friends.",
+            text: "🤫 *به SecretDrop خوش اومدی!*\nلینک ناشناس خودت رو بگیر، توی استوری یا گروه بذار و بفهم دوستات واقعاً چی درباره‌ات فکر می‌کنن 👀\n\n*Welcome to SecretDrop!* Get anonymous confessions & play live Group Polls.",
             parse_mode: "Markdown",
             reply_markup: {
-              inline_keyboard: [[{ text: "🚀 Open SecretDrop", url: appUrl }]]
+              inline_keyboard: [[{ text: "🚀 باز کردن / Open SecretDrop", url: appUrl }]]
             }
           })
         });

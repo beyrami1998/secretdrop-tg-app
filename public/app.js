@@ -37,7 +37,10 @@ const I18N = {
     lblStoryModalTitle: "Reply & Share Story Card",
     lblPickPrompt: "Pick a topic:",
     btnRandomPrompt: "🎲 Random Spicy Prompt",
-    btnShareStoryLink: "📲 Share Q&A + My Link"
+    btnShareStoryLink: "📲 Share Q&A + My Link",
+    lblStoreTitle: "⭐ Unlock More Secrets",
+    btnSaveReply: "💾 Update Card",
+    btnDownloadCard: "⬇️ Save Story Image"
   },
   fa: {
     tabInbox: "📥 پیام‌های من",
@@ -71,7 +74,10 @@ const I18N = {
     lblStoryModalTitle: "پاسخ و ساخت کارت استوری",
     lblPickPrompt: "موضوع پیام:",
     btnRandomPrompt: "🎲 سوال جنجالی شانسی",
-    btnShareStoryLink: "📲 اشتراک جواب + لینک من"
+    btnShareStoryLink: "📲 اشتراک جواب + لینک من",
+    lblStoreTitle: "⭐ باز کردن رازهای بیشتر",
+    btnSaveReply: "💾 آپدیت کارت",
+    btnDownloadCard: "⬇️ ذخیره عکس استوری"
   }
 };
 
@@ -190,6 +196,30 @@ function applyLang(lang) {
     const el = $(id);
     if (el) el.textContent = text;
   }
+  const refs = state.profile?.referrals || 0;
+  if ($("btnInviteFreeClue")) {
+    $("btnInviteFreeClue").innerHTML =
+      lang === "fa"
+        ? `🎁 دعوت ۱ دوست = ۱ راهنمای رایگان 🔍 (<span id="referralCount">${refs}</span> دعوت)`
+        : `🎁 Invite 1 Friend = +1 Free Clue 🔍 (<span id="referralCount">${refs}</span> invited)`;
+  }
+  if ($("sendMsgInput")) {
+    $("sendMsgInput").placeholder =
+      lang === "fa" ? "یه حرف راست، جنجالی یا خنده‌دار بنویس..." : "Write something honest, spicy, or funny...";
+  }
+  if ($("replyInput")) {
+    $("replyInput").placeholder =
+      lang === "fa" ? "جوابت برای کارت استوری رو بنویس..." : "Write your reply for the card...";
+  }
+  if ($("newGroupTitle")) {
+    $("newGroupTitle").placeholder =
+      lang === "fa" ? "اسم اتاق (مثلاً دورهمی شبانه)" : "Room name (e.g. Friday Night Roast)";
+  }
+  if ($("groupMsgInput")) {
+    $("groupMsgInput").placeholder =
+      lang === "fa" ? "یه اعتراف یا کل‌کل ناشناس توی گروه بنداز..." : "Drop an anonymous roast, truth, or secret to the group...";
+  }
+  if (state.inbox) renderInbox();
 }
 
 function switchTab(tab) {
@@ -226,34 +256,39 @@ function renderInbox() {
   $("userBadge").textContent = state.profile.vip ? `👑 ${baseHandle} • VIP` : baseHandle;
   const list = $("inboxList");
   if (!state.inbox.length) {
-    list.innerHTML = `<div class="msg-card"><p class="muted" style="margin:0">No secret messages yet. Tap "Copy Caption + Link" above and drop it in your Story or Group!</p></div>`;
+    const emptyMsg =
+      state.lang === "fa"
+        ? "هنوز پیام ناشناسی نداری! دکمه «کپی متن آماده + لینک» بالا رو بزن و توی استوری یا گروه بذار!"
+        : 'No secret messages yet. Tap "Copy Caption + Link" above and drop it in your Story or Group!';
+    list.innerHTML = `<div class="msg-card"><p class="muted" style="margin:0">${emptyMsg}</p></div>`;
     return;
   }
+  const isFa = state.lang === "fa";
   list.innerHTML = state.inbox
     .map((m) => {
       const hintHtml = m.hint ? `<div class="msg-hint">🔍 ${escapeHtml(m.hint)}</div>` : "";
       const expiryHtml = m.locked
-        ? `<div class="expiry-tag">⏳ Expires in 23h 45m — Unlock before it disappears!</div>`
+        ? `<div class="expiry-tag">${isFa ? "⏳ تا ۲۴ ساعت دیگه پاک میشه — قبل از حذف بازش کن!" : "⏳ Expires in 23h 45m — Unlock before it disappears!"}</div>`
         : "";
       const bodyHtml = m.locked
         ? `<div class="locked-blur">${escapeHtml(m.text)}</div>`
         : `<p class="msg-text">${escapeHtml(m.text)}</p>`;
       const freeBtn =
         (m.locked || !m.hint) && state.profile.freeHints > 0
-          ? `<button class="btn-secondary" onclick="unlockHintFree('${m.id}')">🔓 Free Hint (${state.profile.freeHints})</button>`
+          ? `<button class="btn-secondary" onclick="unlockHintFree('${m.id}')">${isFa ? `🔓 راهنمای رایگان (${state.profile.freeHints})` : `🔓 Free Hint (${state.profile.freeHints})`}</button>`
           : "";
 
       let starsBtn = "";
       if (m.locked) {
-        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'unlock_whisper')">🔓 Unlock Secret 10 ⭐</button>`;
+        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'unlock_whisper')">${isFa ? "🔓 باز کردن پیام 10 ⭐" : "🔓 Unlock Secret 10 ⭐"}</button>`;
       } else if ((m.unlockedLevel || 0) === 0) {
-        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'hint_basic')">🔍 Clue 5 ⭐</button>`;
+        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'hint_basic')">${isFa ? "🔍 سرنخ فرستنده 5 ⭐" : "🔍 Clue 5 ⭐"}</button>`;
       } else if ((m.unlockedLevel || 0) === 1) {
-        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'hint_full')">🕵️ Full Reveal 25 ⭐</button>`;
+        starsBtn = `<button class="btn-stars" onclick="buyHint('${m.id}', 'hint_full')">${isFa ? "🕵️ افشای کامل 25 ⭐" : "🕵️ Full Reveal 25 ⭐"}</button>`;
       }
 
       const storyBtn = !m.locked
-        ? `<button class="btn-primary" onclick="openStoryModal('${m.id}')">📸 Reply & Story</button>`
+        ? `<button class="btn-primary" onclick="openStoryModal('${m.id}')">${isFa ? "📸 پاسخ و استوری" : "📸 Reply & Story"}</button>`
         : "";
 
       return `
@@ -604,6 +639,9 @@ async function boot() {
   state.profile = profRes.profile;
   state.sendTargetId = state.user.userId;
   if ($("referralCount")) $("referralCount").textContent = state.profile.referrals || 0;
+
+  const tgLang = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || navigator.language || "en";
+  applyLang(String(tgLang).toLowerCase().startsWith("fa") ? "fa" : "en");
 
   $("myShareLink").value = buildShareUrl(`u_${state.user.userId}`);
   await loadInbox();
